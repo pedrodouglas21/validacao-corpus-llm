@@ -66,3 +66,34 @@ dialog::backdrop{background:#0b263b80}
 .jump a{font-size:.95rem}
 #extra-records,#task-clin{scroll-margin-top:54px}
 
+
+.source-entry {background:#edf7f4;border:1px solid #c7e5dc;border-radius:12px;padding:18px;margin:0 0 20px}
+.source-entry p,.src-modal p{margin:6px 0 14px;color:#334e58}
+.source-entry small{margin-top:10px}
+.src-modal{width:min(94vw,950px);height:90dvh;padding:0 22px 24px;overscroll-behavior:contain;overflow-wrap:anywhere}
+.src-modal>.bar{top:0;padding:12px 0;border-bottom:1px solid var(--line);background:white;margin-bottom:16px}
+.src-modal h2{font-size:1.18rem}
+.src-modal h3{margin:20px 0 10px}
+.src-modal summary{cursor:pointer;color:#115f56;font-weight:600;line-height:1.6}
+.src-modal pre,.src-modal dd{white-space:pre-wrap;overflow-wrap:anywhere;margin:6px 0 12px;font:inherit}
+.src-modal pre{padding:14px;background:#f6f8f9;border-radius:8px}
+.src-modal dt{font-weight:600;font-size:.91rem;color:#435e69;background:#edf3f4;padding:4px}
+.src-modal dl{margin:12px 0}
+.src-modal dd{padding:0 4px}
+.src-modal select{max-width:100%;text-overflow:ellipsis}
+.src-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(236px,100%),1fr));gap:8px}
+.src-grid button{display:flex;align-items:center;justify-content:space-between;text-align:left;gap:10px;font-size:.93rem}
+.src-grid small{font-weight:400}
+.src-buttons,.src-pager,.src-pager label:not(.choice){display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:12px 0}
+.src-pager input[type=number]{max-width:90px;padding:7px;margin:0}
+.src-row,.src-meta,#src-state:not(:empty){border-top:1px solid var(--line);padding:14px 0}
+.src-row[open]{border-left:3px solid var(--teal);padding-left:12px}
+.src-meta{margin-top:22px;font-size:.9rem}
+.src-row small{display:inline;font-weight:400}
+.src-row small:after{content:"";display:block}
+#src-state{color:#24404a;scroll-margin-top:90px}
+@media(max-width:550px){.src-modal{padding:0 13px 18px;width:97vw}.src-modal>.bar{gap:4px}.src-modal h2{font-size:1rem}.src-modal button{font-size:.9rem}.src-pager label:not(.choice){width:100%;order:3;margin:0}.src-pager{gap:7px}}
+.src-grid b{white-space:nowrap;flex:none;font-variant-numeric:tabular-nums}
+.src-grid span{min-width:0}
+.src-modal>.bar{padding:14px 0}
+.src-modal #src-result{scroll-margin-top:95px}

@@ -1,3 +1,4 @@
+import {sourceIndex,addSource} from './source-r2.js?v=6';
 import {$,client,view,esc,note,api,sheet,failure,time} from './r2-common.js?v=2';
 const db=client(false),rpc=api(db);
 const questions=[["pertinence","1. Pertinência farmacoterapêutica","O caso contém conteúdo relevante para avaliação farmacoterapêutica?",["Não pertinente","Pouco pertinente","Pertinente","Muito pertinente"]],["complexity","2. Complexidade decisória","O caso exige integração clínica suficiente para avaliar raciocínio, e não apenas recuperação factual?",["Muito baixa","Baixa","Moderada","Alta"]],["representativeness","3. Representatividade clínica","O cenário é clinicamente plausível e representa uma situação farmacoterapêutica relevante?",["Não representativo","Pouco representativo","Representativo","Muito representativo"]],["global_adequacy","4. Adequação global do caso","Considerando coerência, suficiência informacional e relevância, o caso é adequado para compor o corpus?",["Inadequado","Pouco adequado","Adequado","Muito adequado"]]];
@@ -14,7 +15,7 @@ function closed(){
 }
 function login(meta){
  current=null;list=[];note('');
- view.innerHTML=`<article class="intro"><small>Segunda rodada</small><h1>Reapreciação dos casos clínicos</h1><p>Use o código e os dados informados na primeira rodada. Você poderá salvar rascunhos e continuar depois.</p>
+ view.innerHTML=`<article class="intro"><small>Segunda rodada</small><h1>Reapreciação dos casos clínicos</h1><p>Use o código e os dados informados na primeira rodada. Cada ficha inclui o resumo e o prontuário integral para consulta. Você poderá salvar rascunhos e continuar depois.</p>
  <form id="entry"><label>Código individual<input type="password" name="code" required maxlength="80" autocomplete="off"></label>
  <label>Área profissional<select name="area" required><option value="">Selecione</option><option>Farmácia clínica / atenção farmacêutica</option><option>Farmacologia / farmacoterapia</option><option>Clínica médica</option><option>Segurança do paciente</option><option>Outra área da saúde</option></select></label>
  <label>Titulação mais alta<select name="degree" required><option value="">Selecione</option><option>Graduação</option><option>Especialização / residência</option><option>Mestrado</option><option>Doutorado</option><option>Pós-doutorado</option></select></label>
@@ -25,7 +26,7 @@ function login(meta){
  e.preventDefault();const p=Object.fromEntries(new FormData(e.target));
  run(async()=>{
  if(!(await db.auth.getSession()).data.session){const {error}=await db.auth.signInAnonymously();if(error)throw error;}
- const data=await rpc('join',{...p,consent:true,consent_version:meta.consent_version});
+ const data=await rpc('join',{...p,reader:'integral-6',consent:true,consent_version:meta.consent_version});
  if(data.state==='denied')return note('Não foi possível confirmar os dados. Confira o código e os dados usados na primeira rodada.',true);
  if(data.state==='limited')return note('Aguarde dez minutos antes de tentar novamente.',true);
  await enter(data);
@@ -86,7 +87,7 @@ function forward(){
  run(()=>open(n.case_code));
 }
 async function open(code){
- const val=await rpc('read',{case_code:code});
+ const val=await rpc('read',{case_code:code,reader:'integral-6'});
  if(val.state==='closed')return closed();
  if(val.state==='guest')return login(val);
  if(val.case_code!==code||!val.pt)throw new Error();
@@ -94,11 +95,13 @@ async function open(code){
  const digest=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(val.pt));
  if(Array.from(new Uint8Array(digest),b=>b.toString(16).padStart(2,'0')).join('')!==val.pt_sha)throw new Error();
  }
+ const manifest=await sourceIndex(val);
  current=val;dirty=false;note('');
  const r=val.rating||{};
  list.find(a=>a.case_code===code).status=r.is_complete?'done':r.revision?'draft':'pending';
  view.innerHTML=`<div class="bar toolbar"><button id="all" class="alt">Todos os casos</button><div><b id="count">${progress()} / 85 concluídos</b><progress max="85" value="${progress()}"></progress></div><a href="#answer">Ir ao parecer ↓</a><button id="exit" class="alt">Sair</button></div>
  <div class="work"><article id="clinical">${sheet(val.pt)}</article><aside><small>${esc(code)}</small>${form(r)}</aside></div>`;
+ addSource($('clinical'),val,manifest,rpc);
  $('all').onclick=()=>{if(promptLeave()){dirty=false;overview();}};$('exit').onclick=exit;bind(r);window.scrollTo(0,0);
 }
 function save(finish){
@@ -116,7 +119,7 @@ function save(finish){
  }
  run(async()=>{
  const {release_id,pt_sha,case_code,version}=current;
- const d=await rpc('save',{...p,case_code,pt_sha,release_id,version,revision:current.rating?.revision||0,is_complete:finish});
+ const d=await rpc('save',{...p,case_code,pt_sha,source_sha:current.source_sha,release_id,version,revision:current.rating?.revision||0,is_complete:finish});
  if(d.state!=='saved')return note('A sessão ou a coleta foi interrompida. A resposta não foi salva. Mantenha a aba aberta e contate a equipe.',true);
  current.rating={...p,...d};dirty=false;
  list.find(a=>a.case_code===case_code).status=finish?'done':'draft';
@@ -129,6 +132,7 @@ function save(finish){
 run(async()=>{
  const {data,error}=await db.rpc('r2_status');if(error||!data)throw error||new Error();
  if(!data.enabled)return closed();
+ if(!window.DecompressionStream||!globalThis.crypto?.subtle){note('Para abrir o prontuário integral, atualize seu navegador ou use outro dispositivo antes de entrar.',true);return;}
  if((await db.auth.getSession()).data.session)return enter(await rpc('session'));
  login(data);
 });
