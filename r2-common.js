@@ -14,7 +14,23 @@ export const api=db=>async(op,p={})=>{
  const {data,error}=await db.rpc('r2_api',{op,p});if(error||!data)throw error||new Error();return data;
 };
 export function sheet(t){
- return t.split('\n\n').map((section,i)=>{
- const [title,...body]=section.split('\n'); return '<section class="chapter"><'+(i?'h3':'h2')+'>'+esc(title)+'</'+(i?'h3':'h2')+'><div>'+esc(body.join('\n'))+'</div></section>';
+ const sections=t.split('\n\n'), extra=sections.findIndex(s=>/^(Registros complementares|Additional records)\n/.test(s));
+ return sections.map((section,i)=>{
+ const [title,...body]=section.split('\n');
+ const heading='<'+(i?'h3':'h2')+'>'+esc(title)+'</'+(i?'h3':'h2')+'>';
+ const copy='<div>'+esc(body.join('\n'))+'</div>';
+ if(extra>=0 && i>extra && i<sections.length-1){
+  return '<details class="chapter extension" open><summary>'+esc(title)+'</summary>'+copy+'</details>';
+ }
+ const ctl=i===extra?'<button class="alt" type="button" data-group="collapse">Recolher detalhes</button>':'';
+ const dest=i===extra?' id="extra-records"':i===sections.length-1?' id="task-clin"':'';
+ const nav=i===0&&extra>=0?'<nav class="jump"><a href="#extra-records">Registros complementares ↓</a><a href="#task-clin">Tarefa clínica ↓</a></nav>':'';
+ return '<section class="chapter"'+dest+'>'+heading+copy+ctl+nav+'</section>';
  }).join('');
 }
+document.addEventListener('click',ev=>{
+ const btn=ev.target.closest('[data-group]');if(!btn)return;
+ const expand=btn.dataset.group==='expand';
+ btn.parentElement.parentElement.querySelectorAll('.extension').forEach(s=>s.open=expand);
+ btn.textContent=expand?'Recolher detalhes':'Mostrar todos os detalhes';btn.dataset.group=expand?'collapse':'expand';
+});

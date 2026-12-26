@@ -1,4 +1,4 @@
-import {$,client,view,esc,note,api,sheet,failure,time} from './r2-common.js?v=1';
+import {$,client,view,esc,note,api,sheet,failure,time} from './r2-common.js?v=2';
 const db=client(false),rpc=api(db);
 const questions=[["pertinence","1. Pertinência farmacoterapêutica","O caso contém conteúdo relevante para avaliação farmacoterapêutica?",["Não pertinente","Pouco pertinente","Pertinente","Muito pertinente"]],["complexity","2. Complexidade decisória","O caso exige integração clínica suficiente para avaliar raciocínio, e não apenas recuperação factual?",["Muito baixa","Baixa","Moderada","Alta"]],["representativeness","3. Representatividade clínica","O cenário é clinicamente plausível e representa uma situação farmacoterapêutica relevante?",["Não representativo","Pouco representativo","Representativo","Muito representativo"]],["global_adequacy","4. Adequação global do caso","Considerando coerência, suficiência informacional e relevância, o caso é adequado para compor o corpus?",["Inadequado","Pouco adequado","Adequado","Muito adequado"]]];
 let list=[],current=null,dirty=false,busy=false;

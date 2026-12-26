@@ -1,5 +1,5 @@
-import {$,client,view,esc,note,api,sheet,failure,time} from './r2-common.js?v=1';
-import {download,report} from './r2-report.js?v=1';
+import {$,client,view,esc,note,api,sheet,failure,time} from './r2-common.js?v=2';
+import {download,report} from './r2-report.js?v=2';
 const db=client(true),rpc=api(db);
 async function load(){
  note('Conferindo acesso…');
