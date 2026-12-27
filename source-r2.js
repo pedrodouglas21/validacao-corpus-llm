@@ -1,3 +1,4 @@
+import {pt,localDate,notePT,readable,facts,resourceDate,testValue,csvDate,searchable} from './interpret.js?v=7';
 import {esc} from './r2-common.js?v=2';
 
 const decode = bytes => new TextDecoder('utf-8',{fatal:true}).decode(bytes);
@@ -31,7 +32,7 @@ export async function sourceIndex(c) {
  if (!c.source_index || await sha(new TextEncoder().encode(c.source_index))!==c.source_sha)
    throw Error('NOT_READY');
  const m=JSON.parse(c.source_index);
- if(m.case!==c.case_code || m.release!==c.release_id || !m.sections?.length ||
+ if(m.case!==c.case_code || m.release!=='R2-20261226-RC6'||c.release_id!=='R2-20261227-RC7' || !m.sections?.length ||
     m.sections.filter(csv).length!==18 || m.sections.some(g=>!g.parts.length ||
     g.n!==g.parts.reduce((n,p)=>n+p[1],0)) ||
     m.fhir.n!==m.sections.reduce((n,g)=>n+(csv(g)?0:g.n),0))throw Error('NOT_READY');
@@ -54,12 +55,6 @@ function textNote(row) {
  const attachments=r.resourceType==='DocumentReference'?r.content.map(a=>a.attachment):(r.presentedForm||[]);
  return attachments.map(a=>decode(b64(a.data))).join('\n\n');
 }
-function flatten(v,path='',a=[]) {
- if(v!==null&&typeof v==='object'){
-   for(const [k,x]of Object.entries(v))flatten(x,path?path+'.'+k:k,a);
- }else a.push([path,String(v)]);
- return a;
-}
 function lines(p,g,body) {
  const a=csv(g)?body.slice(g.header.length).split(/\r?\n/):body.split('\x1e');
  if(csv(g)){
@@ -70,78 +65,62 @@ function lines(p,g,body) {
  return a;
 }
 
-function record(g,line,numInGroup) {
- let heading='',when='',fields=[],note='',raw=line,idx='';
+function extract(g,line){
  if(csv(g)){
-  const v=csvValues(line),h=csvValues(g.header.trimEnd());
-  if(v.length!==h.length)throw Error('CSV');
-  fields=h.map((s,j)=>[s,v[j]]);
-  const obj=Object.fromEntries(fields);
-  heading=obj.DESCRIPTION||obj.NAME||obj.NOTES||obj.TYPE||label(g);
-  if(obj.VALUE)heading+=' · '+obj.VALUE+' '+(obj.UNITS||'');
-  when=obj.DATE||obj.START||obj.SERVICEDATE||obj.FROMDATE||obj.START_DATE||'';
-  idx='Linha de dados '+num(numInGroup);
- }else{
-  const k=line.indexOf('\t');
-  idx='Entrada '+num(Number(line.slice(0,k))+1);
-  raw=line.slice(k+1);
-  const entry=JSON.parse(raw),r=entry.resource;
-  const code=r.medicationCodeableConcept||r.code||r.vaccineCode||r.type||r.category?.[0]||{};
-  heading=code.text||code.coding?.[0]?.display||label(g);
-  const value=r.valueQuantity;
-  if(value)heading+=' · '+value.value+' '+(value.unit||'');
-  if(r.valueString)heading+=' · '+r.valueString;
-  if(r.valueCodeableConcept)heading+=' · '+(r.valueCodeableConcept.text||r.valueCodeableConcept.coding?.[0]?.display||'');
-  when=r.date||r.effectiveDateTime||r.authoredOn||r.period?.start||r.onsetDateTime||r.performedPeriod?.start||r.performedDateTime||r.occurrenceDateTime||r.started||r.created||r.recorded||'';
-  note=textNote(entry);
-  fields=flatten(entry);
+  const values=csvValues(line),headers=csvValues(g.header.trimEnd());
+  if(values.length!==headers.length)throw Error('CSV');
+  return Object.fromEntries(headers.map((h,i)=>[h,values[i]]));
  }
- const title=when?when.slice(0,10).split('-').reverse().join('/')+' · '+heading:heading;
+ return JSON.parse(line.slice(line.indexOf('\t')+1));
+}
+function record(g,line,numInGroup,refs){
+ const entry=extract(g,line),tab=csv(g),raw=tab?line:line.slice(line.indexOf('\t')+1);
+ const info=readable(tab?entry:entry.resource,label(g),refs,tab);
+ const idx=tab?'Linha '+num(numInGroup):'Entrada '+num(Number(line.slice(0,line.indexOf('\t')))+1);
  const d=document.createElement('details');
- d.className='src-row';
- d.innerHTML='<summary><small>'+esc(g.name)+' · '+esc(idx)+'</small>'+esc(title)+'</summary>';
+ d.className='src-row';d.dataset.when=info.when;
+ d.innerHTML='<summary><small>'+esc(localDate(info.when)||'Data não informada')+' · '+esc(label(g))+(tab?' · Tabela':'')+'</small><span>'+esc(info.heading)+'</span>'+(info.result?'<b>'+esc(info.result)+'</b>':'')+'</summary>';
  d.ontoggle=()=>{
   if(!d.open||d.childElementCount>1)return;
   const e=document.createElement('div');
-  e.innerHTML=(note?'<h3>Nota clínica original</h3><pre>'+esc(note)+'</pre>':'')+
-   '<dl>'+fields.map(([k,v])=>'<dt>'+esc(k)+'</dt><dd>'+(v===''?'<i>Campo vazio</i>':esc(v))+'</dd>').join('')+
-   '</dl><details><summary>Registro original · '+(csv(g)?'CSV':'FHIR')+'</summary><pre>'+esc(raw)+'</pre></details>';
+  e.innerHTML=facts(info,tab?'':textNote(entry))+'<details class="src-raw"><summary>Ver original · '+esc(g.name)+' · '+esc(idx)+'</summary>'+
+  (tab?'<pre>'+esc(g.header+raw)+'</pre>':(textNote(entry)?'<pre>'+esc(textNote(entry))+'</pre>':'')+'<pre>'+esc(raw)+'</pre>')+'</details>';
   d.append(e);
  };
  return d;
 }
-
 export function addSource(parent,c,m,rpc) {
- const csvN=m.sections.reduce((n,g)=>n+(csv(g)?g.n:0),0);
  const area=document.createElement('section');
- area.className='source-entry';
- area.innerHTML='<h3>Prontuário integral</h3><p>A ficha é um resumo. Consulte aqui todo o histórico do paciente sintético, inclusive notas clínicas, dados sociais e registros administrativos. Antes de indicar que falta uma informação, confira também a fonte.</p>'+
-   '<button type="button">Consultar prontuário integral</button><small>'+num(m.fhir.n)+' entradas FHIR · '+num(csvN)+' linhas em 18 tabelas</small>';
+ area.className='source-entry compact';
+ area.innerHTML='<form role="search"><label for="lookup-case">Buscar no prontuário integral</label><div><input id="lookup-case" type="search" autocomplete="off" placeholder="Exame, medicamento, data ou palavra"><button type="submit">Buscar</button></div><button type="button" class="open-history">Explorar histórico por categoria e período →</button></form>';
  parent.firstElementChild.after(area);
- area.querySelector('button').onclick=()=>showSource(c,m,rpc);
+ const input=area.querySelector('input');
+ area.querySelector('form').onsubmit=e=>{e.preventDefault();showSource(c,m,rpc,input.value.trim());};
+ area.querySelector('.open-history').onclick=()=>showSource(c,m,rpc);
 }
 
-function showSource(c,m,rpc) {
+function showSource(c,m,rpc,initial='') {
  const modal=document.createElement('dialog');
  modal.className='src-modal';
  modal.setAttribute('aria-labelledby','src-title');
  const ordered=m.sections.slice().sort((a,b)=>Number(csv(a))-Number(csv(b))||
    Object.keys(names).indexOf(a.name.replace(/\.csv$/,''))-Object.keys(names).indexOf(b.name.replace(/\.csv$/,'')));
  const groups=new Map(ordered.map(g=>[g.name,g]));
- const choices=ordered.map(g=>'<option value="'+esc(g.name)+'">'+esc(label(g))+' · '+esc(g.name)+' ('+num(g.n)+')</option>').join('');
+ const choices=ordered.map(g=>'<option value="'+esc(g.name)+'">'+esc(label(g))+(csv(g)?' · Tabela':' · Prontuário')+' ('+num(g.n)+')</option>').join('');
  modal.innerHTML='<div class="bar"><h2 id="src-title">Prontuário · '+esc(c.case_code)+'</h2><button type="button" class="alt" id="src-close">Fechar</button></div>'+
- '<p>Histórico completo do Synthea. A data de referência é <b>19/09/2026</b>. Confira as datas: registros antigos não confirmam uso atual. O mesmo evento pode aparecer nos dois formatos.</p>'+
+ '<p>Data de referência: <b>19/09/2026</b>. Confira as datas: registros antigos não confirmam uso atual. O mesmo evento pode aparecer nos dois formatos.</p>'+
  '<form id="src-f"><label>Fonte e categoria<select name="category"><option value="">Todas as categorias</option>'+choices+'</select></label>'+
- '<label>Pesquisar no original<input name="query" type="search" autocomplete="off" placeholder="Ex.: tacrolimus, potassium ou uma data"></label>'+
- '<small>Use termos em inglês, códigos ou datas no formato AAAA-MM-DD. A busca inclui o texto das notas.</small>'+
- '<div class="src-buttons"><button>Buscar</button><button class="alt" type="button" id="src-home">Ver categorias</button></div></form>'+
+ '<label>Pesquisar no histórico<input name="query" type="search" autocomplete="off" placeholder="Ex.: creatinina, tacrolimo ou 02/09/2026"></label>'+
+ '<small>Use português ou inglês. Datas em DD/MM/AAAA. A busca inclui o texto das notas.</small>'+
+ '<details id="src-period"><summary>Filtrar por período e ordenar</summary><div class="src-dates"><label>De<input type="date" name="since"></label><label>Até<input type="date" name="until"></label><label>Ordem<select name="order"><option value="desc">Mais recentes primeiro</option><option value="asc">Mais antigos primeiro</option></select></label></div><small>O período usa a data inicial do registro em UTC. Com esse filtro, registros sem data ficam de fora.</small></details>'+
+ '<div class="src-buttons"><button>Buscar</button><button class="alt" type="button" id="src-home">Limpar e ver categorias</button></div></form>'+
  '<div id="src-state" role="status"></div><div id="src-result"></div>'+
  '<details class="src-meta"><summary>Identificação dos arquivos e cabeçalhos</summary><p>Dados sintéticos do caso '+esc(c.case_code)+' · '+esc(c.release_id)+'</p><b>FHIR · Bundle</b><pre>'+esc(m.fhir.start)+'\n[entradas apresentadas por categoria]\n'+esc(m.fhir.end)+'</pre><small>SHA-256 · '+esc(m.fhir.sha)+'</small>'+
  ordered.filter(csv).map(g=>'<h3>'+esc(g.name)+'</h3><pre>'+esc(g.header)+'</pre><small>SHA-256 · '+esc(g.sha)+'</small>').join('')+'</details>';
  document.body.append(modal);
  const q=id=>modal.querySelector('#src-'+id);
  const f=q('f'),res=q('result'),status=q('state');
- const cache=new Map(),parts=new Map();
+ const cache=new Map(),parts=new Map(),refs=new Map();
  let run=0;
  for(const g of ordered){
   let start=0;
@@ -152,14 +131,14 @@ function showSource(c,m,rpc) {
  q('close').onclick=()=>modal.close();
  function catalog(){
   ++run;status.textContent='';f.reset();res.replaceChildren();
-  for(const tab of [false,true]){
+  for(const tab of [false,true,'admin']){
    const h=document.createElement('h3');
-   h.textContent=tab?'Tabelas originais · CSV':'Registros do prontuário · FHIR';
+   h.textContent=tab==='admin'?'Dados administrativos e financeiros':tab?'Tabelas de origem · CSV':'Prontuário clínico';
    const box=document.createElement('div');box.className='src-grid';res.append(h,box);
-   for(const g of ordered.filter(g=>csv(g)===tab)){
+   for(const g of ordered.filter(g=>['Claim','ExplanationOfBenefit','Provenance','claims.csv','claims_transactions.csv','providers.csv','organizations.csv','payers.csv','payer_transitions.csv'].includes(g.name)?tab==='admin':csv(g)===tab)){
     const button=document.createElement('button');
     button.type='button';button.className='alt';
-    button.innerHTML='<span>'+esc(label(g))+'<small>'+esc(g.name)+'</small></span><b>'+num(g.n)+'</b>';
+    button.innerHTML='<span>'+esc(label(g))+'<small>'+(csv(g)?'Tabela':'Prontuário')+'</small></span><b>'+num(g.n)+'</b>';
     button.onclick=()=>{f.elements.category.value=g.name;search();};
     box.append(button);
    }
@@ -203,7 +182,9 @@ function showSource(c,m,rpc) {
  }
  async function search(){
   const filter=f.elements.category.value,term=norm(f.elements.query.value.trim());
-  if(!filter&&!term)return catalog();
+  const from=f.elements.since.value,to=f.elements.until.value,asc=f.elements.order.value==='asc';
+  if(!filter&&!term&&!from&&!to)return catalog();
+  if(from&&to&&from>to){++run;res.replaceChildren();announce('Escolha uma data inicial anterior ou igual à data final.');return;}
   const id=++run;
   const selected=filter?[groups.get(filter)]:ordered;
   const hits=[],picks=selected.flatMap(g=>g.parts);
@@ -211,31 +192,39 @@ function showSource(c,m,rpc) {
   res.replaceChildren();
   announce('Conferindo registros…');
   try{
-   if(!term){
-    for(const [k,n]of picks)for(let j=0;j<n;j++)hits.push([k,j]);
-   }else{
-    let done=0;
-    while(done<picks.length){
-     const chunk=picks.slice(done,done+12);
-     await fetchParts(chunk,id);
+   const dateTerm=term.replace(/^(\d\d)\/(\d\d)\/(\d{4})$/,'$3-$2-$1');
+   const altTerm=term&&searchable(term);
+   let done=0;
+   while(done<picks.length){
+    const chunk=picks.slice(done,done+12);
+    await fetchParts(chunk,id);
+    if(id!==run)return;
+    for(const [k] of chunk){
+     const {g}=parts.get(k),tab=csv(g),rows=await unpack(k);
      if(id!==run)return;
-     for(const [k] of chunk){
-      const {g}=parts.get(k);
-      const rows=await unpack(k);
-      if(id!==run)return;
-      const whole=norm(label(g)+' '+g.name+' '+(g.header||'')).includes(term);
-      for(let j=0;j<rows.length;j++){
-       const r=rows[j];
-       const note=(g.name==='DocumentReference'||g.name==='DiagnosticReport')?textNote(JSON.parse(r.slice(r.indexOf('\t')+1))):'';
-       if(whole||norm(note).includes(term)||norm(csv(g)?r:r.slice(r.indexOf('\t')+1)).includes(term))hits.push([k,j]);
+     const whole=!term||norm(label(g)+' '+g.name+' '+(g.header||'')).includes(term);
+     for(let j=0;j<rows.length;j++){
+      const row=rows[j],val=extract(g,row),o=tab?val:val.resource;
+      const when=tab?csvDate(o):resourceDate(o);
+      if((from||to)&&(!when||(from&&when.slice(0,10)<from)||(to&&when.slice(0,10)>to)))continue;
+      let ok=whole||localDate(when).includes(term)||norm(row).includes(dateTerm)||altTerm?.test(row);
+      if(!ok&&['DiagnosticReport','DocumentReference'].includes(g.name)){
+       const note=textNote(val);
+       ok=norm(note).includes(term)||norm(notePT(note)).includes(term);
       }
-      status.textContent='Buscando no prontuário… '+Math.round(++done*100/picks.length)+'%';
+      if(!ok){
+       const info=readable(o,label(g),refs,tab);
+       ok=norm([info.heading,info.result,...info.items.flat()].join(' ')).includes(term);
+      }
+      if(ok)hits.push([k,j,when]);
      }
+     status.textContent='Organizando o histórico… '+Math.round(++done*100/picks.length)+'%';
     }
    }
+   hits.sort((a,b)=>!a[2]||!b[2]?Number(!!b[2])-Number(!!a[2]):(asc?1:-1)*a[2].localeCompare(b[2]));
    if(id!==run)return;
    if(!hits.length){
-    announce(term?'Nenhuma correspondência para o termo na seleção. Tente outra grafia ou selecione todas as categorias.':'Tabela sem linhas para este caso. O cabeçalho original está disponível abaixo.');
+    announce(from||to?'Nenhum registro correspondente nesse período. Limpe os filtros para incluir todas as datas e os registros sem data.':term?'Nenhuma correspondência para o termo na seleção. Tente outra grafia ou selecione todas as categorias.':'Tabela sem linhas para este caso. O cabeçalho original está disponível abaixo.');
     return;
    }
 
@@ -252,8 +241,22 @@ function showSource(c,m,rpc) {
      parsed.set(k,await unpack(k));
      if(id!==run)return;
     }
+    if(slice.some(([k,j])=>parts.get(k).g.name==='DiagnosticReport'&&extract(parts.get(k).g,parsed.get(k)[j]).resource.result?.length)&&!refs.size){
+     const obs=groups.get('Observation')?.parts||[];
+     await fetchParts(obs,id);if(id!==run)return;
+     const mapped=new Map();
+     for(const [k] of obs){
+      const rows=await unpack(k);if(id!==run)return;
+      for(const line of rows){
+       const {fullUrl,resource:o}=extract(parts.get(k).g,line);
+       const result=testValue(o)||o.component?.map(c=>pt(c.code.text||c.code.coding?.[0]?.display)+': '+testValue(c)).join('; ');
+       mapped.set(fullUrl,{what:pt(o.code?.coding?.[0]?.display||o.code?.text),result});
+      }
+     }
+     for(const [k,v]of mapped)refs.set(k,v);
+    }
     const pages=Math.ceil(hits.length/pageSize),cur=pos/pageSize+1;
-    status.innerHTML='<b>'+esc(filter?label(groups.get(filter)):'Todas as categorias')+'</b> · '+num(pos+1)+'–'+num(pos+slice.length)+' de '+num(hits.length)+(term?' · “'+esc(term)+'”':'');
+    status.innerHTML='<b>'+esc(filter?label(groups.get(filter)):'Todas as categorias')+'</b> · '+num(pos+1)+'–'+num(pos+slice.length)+' de '+num(hits.length)+(term?' · “'+esc(term)+'”':'')+(from?' · desde '+esc(localDate(from)):'')+(to?' · até '+esc(localDate(to)):'')+'<small>'+(asc?'Mais antigos':'Mais recentes')+' primeiro · Abra um registro para ver detalhes e consultar a fonte.</small>';
     if(pages>1){
      const nav=document.createElement('form');
      nav.className='src-pager';
@@ -265,7 +268,7 @@ function showSource(c,m,rpc) {
     }
     for(const [k,j]of slice){
      const {g,start}=parts.get(k);
-     res.append(record(g,parsed.get(k)[j],start+j+1));
+     res.append(record(g,parsed.get(k)[j],start+j+1,refs));
     }
    }
    await page(0);
@@ -274,4 +277,5 @@ function showSource(c,m,rpc) {
  f.onsubmit=e=>{e.preventDefault();search();};
  q('home').onclick=catalog;
  catalog();modal.showModal();
+ if(initial){f.elements.query.value=initial;search();}
 }

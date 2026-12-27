@@ -1,4 +1,5 @@
-import {sourceIndex,addSource} from './source-r2.js?v=6';
+import {clinical} from './reading.js?v=7';
+import {sourceIndex,addSource} from './source-r2.js?v=7';
 import {$,client,view,esc,note,api,sheet,failure,time} from './r2-common.js?v=2';
 import {download,report} from './r2-report.js?v=2';
 const db=client(true),rpc=api(db);
@@ -38,7 +39,7 @@ async function load(){
  try{
  const c=await rpc('preview',{case_code:b.dataset.id});let en=false;
  const manifest=await sourceIndex(c);
- const display=()=>{$('text').innerHTML=sheet(en?c.en:c.pt);addSource($('text'),c,manifest,rpc);$('lang').textContent=en?'Português':'English';};
+ const display=()=>{$('text').innerHTML=(en?sheet(c.en):clinical(c.pt));addSource($('text'),c,manifest,rpc);$('lang').textContent=en?'Português':'English';};
  $('lang').onclick=()=>{en=!en;display();};display();
  $('votes').innerHTML=detail.filter(r=>r.case_code===c.case_code&&r.is_complete).map(r=>'<section class="chapter"><b>'+r.evaluator_label+' · '+[r.pertinence,r.complexity,r.representativeness,r.global_adequacy].join(' / ')+'</b><div>'+esc([r.blocker_reason||'Sem impedimento',r.justification,r.comment].filter(Boolean).join('\n'))+'</div></section>').join('')||'Ainda não há pareceres concluídos.';
  $('preview').showModal();$('preview').scrollTop=0;
